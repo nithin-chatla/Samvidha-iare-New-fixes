@@ -345,3 +345,30 @@ def test_cache_names_are_unique_per_function():
     for name, fn in pairs:
         by_name.setdefault(name, set()).add(fn)
     assert all(len(v) == 1 for v in by_name.values()), by_name
+
+
+def test_qp_data_probe_failure_is_empty_not_outage(client, monkeypatch):
+    """A 5xx from one speculative probe endpoint must not turn "no papers" into a 503."""
+    tok = login(client).json["token"]
+
+    def fake_qp(session, select_name, exam_code):
+        guard.mark_failed("http_500")          # one probe endpoint answered 5xx
+        return {"ok": True, "records": []}     # the scrape itself finished and found nothing
+
+    monkeypatch.setattr(portal, "scrape_qp_data", fake_qp)
+    r = client.post("/qp_data", json={"select_name": "exam_code", "exam_code": "X"}, headers=auth(tok))
+    assert r.status_code == 200
+    assert r.json == {"ok": True, "records": []}
+
+
+def test_qp_data_real_failure_is_still_503(client, monkeypatch):
+    """When the scrape itself fails, the route still reports the portal as unavailable."""
+    tok = login(client).json["token"]
+
+    def broken(session, select_name, exam_code):
+        guard.mark_failed("timeout")
+        return {"ok": False, "records": [], "error": "boom"}
+
+    monkeypatch.setattr(portal, "scrape_qp_data", broken)
+    r = client.post("/qp_data", json={"select_name": "exam_code", "exam_code": "Y"}, headers=auth(tok))
+    assert r.status_code == 503
