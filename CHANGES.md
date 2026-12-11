@@ -1,7 +1,9 @@
 # Samvidha-iare-New-fixes: what changed
 
 Base: the code that runs in production today (Render commit `72a12bc`, Sept 13) of
-`samvidha-advanced-backend`. Nothing here is deployed. Nothing in the live repo or on Render was touched.
+`samvidha-advanced-backend`. Status: both portals were moved to this repo and are serving commit
+`f54eb6f` since Dec 11, 2026. The old repo and its Render settings are recorded below so the change
+can be undone.
 Problem numbers (A1, B1, ...) are from the code review document of Dec 4.
 
 ## server1_portal (the one that hangs)
@@ -26,6 +28,7 @@ Problem numbers (A1, B1, ...) are from the code review document of Dec 4.
 | D7 AI route in portal | Dead code (never called) removed from the portal. | app.py |
 | D8 faculty scraper | Checks 2 min after start and every 6 h whether `faculty_data.json` is older than 3 days (old code slept 3 days first). Atomic write. | app.py |
 | real-server test | `/qp_data` no longer answers 503 "portal is slow or down" when one of its speculative probe endpoints returns 5xx. A scrape that finishes and finds no papers for that exam code stays a 200 with an empty list, exactly as production answered. A scrape that really failed still returns 503. (Found by testing against the real portal; the 8x6 probe loop itself is unchanged and inherited from production.) | app.py, tests |
+| live check, Dec 11 | `/lab_subject_data` and `/lab_all` answer 200 with `ok: false` when the college lab endpoint hiccups, the same answer the old code gave. As a 503 the app read it as a dead session and sent the student back to the login screen; the lab screen can just show the error. Session expiry still returns 401, and cached lab data is still served. (Seen in the live logs: the college lab endpoint fails in short bursts, 19 times on each portal in the window sampled.) | app.py, tests |
 
 Also fixed: `fitz`/`Image` were used but never imported (PDF shrinking silently failed); now optional import.
 
