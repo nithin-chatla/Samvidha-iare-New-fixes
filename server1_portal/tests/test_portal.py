@@ -297,6 +297,43 @@ def test_lab_all_one_call(client):
     assert hits("GET labrecord_std") == 1
 
 
+def test_lab_subject_data_hiccup_is_200_with_ok_false(client):
+    """A college hiccup on the lab endpoint is answered in the body, not as a 503.
+
+    The app reads 503 as a dead session and sends the student to the login screen, so the
+    lab screen would log people out every time the college's lab endpoint stumbles. The old
+    code answered 200 with ok:false here, and this test keeps that answer.
+    """
+    tok = login(client).json["token"]
+    fake_iare.STATE["fail"] = True
+    r = client.post("/lab_subject_data", json={"sub_code": "L1", "user_details": {}}, headers=auth(tok))
+    assert r.status_code == 200
+    assert r.json == {"ok": False, "error": "upstream_unavailable"}
+    fake_iare.STATE["fail"] = False
+    r2 = client.post("/lab_subject_data", json={"sub_code": "L1", "user_details": {}}, headers=auth(tok))
+    assert r2.status_code == 200 and r2.json["ok"]
+    assert r2.json["submitted"][0]["marks"] == "9"
+
+
+def test_lab_subject_data_session_expiry_is_still_401(client):
+    tok = login(client).json["token"]
+    fake_iare.STATE["sessions"].clear()
+    r = client.post("/lab_subject_data", json={"sub_code": "L1", "user_details": {}}, headers=auth(tok))
+    assert r.status_code == 401
+
+
+def test_lab_all_hiccup_is_200_with_ok_false(client):
+    tok = login(client).json["token"]
+    fake_iare.STATE["fail"] = True
+    r = client.get("/lab_all", headers=auth(tok))
+    assert r.status_code == 200
+    assert r.json["ok"] is False and r.json["error"] == "upstream_unavailable"
+    assert r.json["subjects"] == [] and r.json["lab_data"] == {}
+    fake_iare.STATE["fail"] = False
+    r2 = client.get("/lab_all", headers=auth(tok))
+    assert r2.status_code == 200 and r2.json["ok"] and set(r2.json["lab_data"]) == {"L1", "L2"}
+
+
 def test_course_link_remembered(client):
     tok = login(client).json["token"]
     client.get("/course_delivery", headers=auth(tok))
