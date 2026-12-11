@@ -2413,8 +2413,14 @@ def api_lab_subject_data():
     data = request.get_json(silent=True) or {}
     sub_code = data.get("sub_code")
     ud = data.get("user_details", {}) or {}
-    val, src = one(g.session, "lab_sub", TTL_LABSUB, lab_subject_data, sub_code, ud,
-                   key_extra=_lab_key(sub_code, ud), valid=_valid_ok)
+    try:
+        val, src = one(g.session, "lab_sub", TTL_LABSUB, lab_subject_data, sub_code, ud,
+                       key_extra=_lab_key(sub_code, ud), valid=_valid_ok)
+    except UpstreamUnavailable:
+        # A hiccup on the college's lab endpoint is reported in the body, not as a 503.
+        # The app reads 503 as "session expired" and sends the student back to the login
+        # screen; this one lab screen can simply show the error. Same answer as the old code.
+        return _json({"ok": False, "error": "upstream_unavailable"}, [])
     return _json(val, [src])
 
 
@@ -2424,7 +2430,13 @@ def api_lab_all():
     The app can use this instead of calling /lab_init and then /lab_subject_data in a loop."""
     require_token()
     sess = g.session
-    init, src = one(sess, "lab_init", TTL_LAB, lab_init_data, valid=_valid_ok)
+    try:
+        init, src = one(sess, "lab_init", TTL_LAB, lab_init_data, valid=_valid_ok)
+    except UpstreamUnavailable:
+        # Same reason as /lab_subject_data: keep a college hiccup in the body so the app
+        # does not read it as a dead session and log the student out.
+        return _json({"ok": False, "user_details": {}, "subjects": [], "lab_data": {},
+                      "error": "upstream_unavailable"}, [])
     ud = init.get("user_details", {}) if init.get("ok") else {}
     subjects = init.get("subjects", []) if init.get("ok") else []
     sources = [src]
