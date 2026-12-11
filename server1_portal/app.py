@@ -1853,12 +1853,19 @@ def _fresh_requested():
     # ?fresh=1 (pull to refresh): accept cached data only if it is under 20 seconds old.
     return request.args.get("fresh") == "1"
 
-def cscrape(sess, name, ttl, fn, *args, key_extra="", valid=None, max_age=None):
-    """Run one scrape through the cache: per session, coalesced, stale-on-error."""
+def cscrape(sess, name, ttl, fn, *args, key_extra="", valid=None, max_age=None,
+            tolerate_failed=False):
+    """Run one scrape through the cache: per session, coalesced, stale-on-error.
+
+    tolerate_failed: for scrapes that probe several speculative URLs, one probe hitting an
+    upstream 5xx must not turn a finished "nothing there" answer into a 503 outage.
+    """
     key = "%s:%s:%s" % (sess.sid, name, key_extra)
 
     def compute():
         value, failed = tracked(fn, sess, *args)
+        if failed and tolerate_failed and isinstance(value, dict) and value.get("ok"):
+            failed = False
         empty = False
         if not failed and valid is not None:
             try:
@@ -1920,10 +1927,10 @@ def compose(res, required=(), defaults=None):
         raise next(i for i in res.values() if isinstance(i, Exception))
     return values, failed, sources
 
-def one(sess, name, ttl, fn, *args, key_extra="", valid=None):
+def one(sess, name, ttl, fn, *args, key_extra="", valid=None, tolerate_failed=False):
     """Single cached scrape for simple routes. Returns (value, source)."""
     return cscrape(sess, name, ttl, fn, *args, key_extra=key_extra, valid=valid,
-                   max_age=20 if _fresh_requested() else None)
+                   max_age=20 if _fresh_requested() else None, tolerate_failed=tolerate_failed)
 
 def _valid_ok(v):
     return isinstance(v, dict) and bool(v.get("ok"))
@@ -2122,9 +2129,12 @@ def api_qp_data():
     data = request.get_json(silent=True) or {}
     select_name = str(data.get("select_name", "exam_code"))[:60]
     exam_code = data.get("exam_code")
+    # qp_data probes several candidate endpoints; a 5xx from one of them is not an outage.
+    # "finished and found no papers" stays a 200 with an empty list, as production did.
     val, src = one(g.session, "qp_data", TTL_QP, scrape_qp_data, select_name, exam_code,
                    key_extra="%s|%s" % (select_name, exam_code),
-                   valid=lambda v: bool(v.get("ok")) and bool(v.get("records")))
+                   valid=lambda v: bool(v.get("ok")) and bool(v.get("records")),
+                   tolerate_failed=True)
     return _json(val, [src])
 
 
