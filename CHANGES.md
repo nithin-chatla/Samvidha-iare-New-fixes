@@ -25,6 +25,7 @@ Problem numbers (A1, B1, ...) are from the code review document of Dec 4.
 | D6 errors | Timetable now returns 401 on an expired session like every other route. IARE down = 503, rate limit = 429, JSON bodies. Partial answers carry `"partial": true`. | app.py |
 | D7 AI route in portal | Dead code (never called) removed from the portal. | app.py |
 | D8 faculty scraper | Checks 2 min after start and every 6 h whether `faculty_data.json` is older than 3 days (old code slept 3 days first). Atomic write. | app.py |
+| real-server test | `/qp_data` no longer answers 503 "portal is slow or down" when one of its speculative probe endpoints returns 5xx. A scrape that finishes and finds no papers for that exam code stays a 200 with an empty list, exactly as production answered. A scrape that really failed still returns 503. (Found by testing against the real portal; the 8x6 probe loop itself is unchanged and inherited from production.) | app.py, tests |
 
 Also fixed: `fitz`/`Image` were used but never imported (PDF shrinking silently failed); now optional import.
 
@@ -38,7 +39,7 @@ Also fixed: `fitz`/`Image` were used but never imported (PDF shrinking silently 
 - Gemini key moved from the URL into the `x-goog-api-key` header (URLs end up in logs).
 
 ## Tests
-`cd server1_portal && pytest` (31 tests, uses a fake IARE, never the real site). Also `server2_notifications/test_server2_limits.py`, `server3_ai_engine/test_server3_limits.py`.
+`cd server1_portal && pytest` (33 tests, uses a fake IARE, never the real site). Also `server2_notifications/test_server2_limits.py`, `server3_ai_engine/test_server3_limits.py`.
 Besides unit tests: every route's JSON was compared with the production code on the same fake IARE (14 routes identical), and a 100-user load test with a 1 s slow IARE: with 16 threads all 300 requests succeeded (slowly, IARE was the limit); with 40 threads 35 of 300 were shed with a fast 503 and the rest succeeded, no hang.
 
 ## Rollout (needs the owner, nothing is automatic)
